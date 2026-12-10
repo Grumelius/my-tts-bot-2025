@@ -1,0 +1,14 @@
+# Секреты
+.env
+*.env
+
+# Служебные файлы Python
+__pycache__/
+*.pyc
+*.pyo
+.venv/
+venv/
+
+# Временные аудио
+*.mp3
+response_*.mp3
