@@ -37,7 +37,90 @@ if not OPENROUTER_API_KEY:
 
 bot = telebot.TeleBot(BOT_TOKEN)
 
-MODEL = "deepseek/deepseek-chat-v3-0324:free"
+MODEL = os.getenv("OPENROUTER_MODEL", "deepseek/deepseek-chat-v3-0324:free")
+print(f"Bot started. Model: {MODEL}", flush=True)
+
+PREFERRED_FREE_MODELS = [
+    "deepseek/deepseek-chat-v3-0324:free",
+    "deepseek/deepseek-r1-0528:free",
+    "google/gemini-2.0-flash-exp:free",
+    "meta-llama/llama-3.3-70b-instruct:free",
+    "mistralai/mistral-small-3.2-24b-instruct:free",
+]
+
+ERROR_HINTS = {
+    401: "ключ OpenRouter не принят",
+    402: "на ключе закончились средства",
+    403: "запрос отклонён по региону или правам ключа",
+    404: "модель недоступна",
+    429: "исчерпан лимит запросов",
+}
+
+
+def ask_openrouter(text, model):
+    return requests.post(
+        url="https://openrouter.ai/api/v1/chat/completions",
+        headers={
+            "Authorization": f"Bearer {OPENROUTER_API_KEY}",
+            "HTTP-Referer": SITE_URL,
+            "X-Title": SITE_NAME,
+        },
+        json={
+            "model": model,
+            "messages": [{"role": "user", "content": text}],
+        },
+        timeout=60,
+    )
+
+
+def fetch_free_model():
+    """Спрашивает у OpenRouter список бесплатных моделей и выбирает подходящую."""
+    try:
+        response = requests.get("https://openrouter.ai/api/v1/models", timeout=30)
+        response.raise_for_status()
+        models = response.json().get("data", [])
+    except (requests.RequestException, ValueError) as error:
+        print("OpenRouter models request failed:", error, flush=True)
+        return None
+
+    free_ids = []
+    for item in models:
+        pricing = item.get("pricing") or {}
+        try:
+            is_free = (
+                float(pricing.get("prompt", 1)) == 0
+                and float(pricing.get("completion", 1)) == 0
+            )
+        except (TypeError, ValueError):
+            is_free = False
+        if is_free and item.get("id"):
+            free_ids.append(item["id"])
+
+    for preferred in PREFERRED_FREE_MODELS:
+        if preferred in free_ids:
+            return preferred
+    return free_ids[0] if free_ids else None
+
+
+def ask_ai(text):
+    """Запрос к модели с автоподбором, если модель из настроек больше недоступна."""
+    global MODEL
+    response = ask_openrouter(text, MODEL)
+    if response.status_code in (400, 404):
+        replacement = fetch_free_model()
+        if replacement and replacement != MODEL:
+            print(f"Model {MODEL} unavailable, switching to {replacement}", flush=True)
+            MODEL = replacement
+            response = ask_openrouter(text, MODEL)
+    return response
+
+
+@bot.message_handler(commands=["start", "help"])
+def handle_start(message):
+    bot.reply_to(
+        message,
+        "Привет! Напишите любой вопрос — я отвечу текстом и озвучу ответ голосом.",
+    )
 
 
 @bot.message_handler(func=lambda message: True)
@@ -49,27 +132,21 @@ def handle_message(message):
     generating_message = bot.reply_to(message, "Генерирую ответ ...")
 
     try:
-        response = requests.post(
-            url="https://openrouter.ai/api/v1/chat/completions",
-            headers={
-                "Authorization": f"Bearer {OPENROUTER_API_KEY}",
-                "HTTP-Referer": SITE_URL,
-                "X-Title": SITE_NAME,
-            },
-            json={
-                "model": MODEL,
-                "messages": [{"role": "user", "content": message.text}],
-            },
-            timeout=60,
-        )
-    except requests.RequestException:
+        response = ask_ai(message.text)
+    except requests.RequestException as error:
+        print("OpenRouter connection error:", error, flush=True)
         bot.delete_message(chat_id=message.chat.id, message_id=generating_message.message_id)
         bot.reply_to(message, "Сервис генерации недоступен, попробуйте позже.")
         return
 
     if response.status_code != 200:
+        print(
+            f"OpenRouter error {response.status_code}: {response.text[:300]}",
+            flush=True,
+        )
         bot.delete_message(chat_id=message.chat.id, message_id=generating_message.message_id)
-        bot.reply_to(message, "Произошла ошибка при генерации ответа.")
+        hint = ERROR_HINTS.get(response.status_code, "подробности в логах")
+        bot.reply_to(message, f"Ошибка генерации ({response.status_code}): {hint}.")
         return
 
     try:
