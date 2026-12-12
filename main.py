@@ -76,6 +76,12 @@ ERROR_HINTS = {
 }
 
 
+SYSTEM_PROMPT = (
+    "Ты дружелюбный помощник в Telegram. Отвечай по-русски, кратко и по делу. "
+    "Не описывай эмодзи, смайлики и стикеры и не комментируй их."
+)
+
+
 def ask_openrouter(text, model):
     return requests.post(
         url="https://openrouter.ai/api/v1/chat/completions",
@@ -86,7 +92,10 @@ def ask_openrouter(text, model):
         },
         json={
             "model": model,
-            "messages": [{"role": "user", "content": text}],
+            "messages": [
+                {"role": "system", "content": SYSTEM_PROMPT},
+                {"role": "user", "content": text},
+            ],
         },
         timeout=60,
     )
@@ -147,6 +156,14 @@ def handle_start(message):
 def handle_message(message):
     print(f"Message from {message.from_user.username}: {message.text}", flush=True)
 
+    if not message.text:
+        bot.reply_to(message, "Пришлите, пожалуйста, текстовое сообщение.")
+        return
+
+    if not any(char.isalnum() for char in message.text):
+        print("Skipped message without words", flush=True)
+        return
+
     if not OPENROUTER_API_KEY:
         bot.reply_to(
             message,
@@ -154,10 +171,6 @@ def handle_message(message):
             "ответить пока не могу. Администратору: создайте файл .env "
             "рядом с main.py со строкой OPENROUTER_API_KEY=sk-or-v1-...",
         )
-        return
-
-    if not message.text:
-        bot.reply_to(message, "Пришлите, пожалуйста, текстовое сообщение.")
         return
 
     generating_message = bot.reply_to(message, "Генерирую ответ ...")
