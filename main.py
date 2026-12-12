@@ -6,6 +6,25 @@ import telebot
 from gtts import gTTS
 
 
+BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+
+
+def load_env_file(file_name=".env"):
+    """Подхватывает ключи из файла рядом со скриптом, если переменные не заданы панелью."""
+    path = os.path.join(BASE_DIR, file_name)
+    if not os.path.exists(path):
+        return
+    with open(path, encoding="utf-8") as env_file:
+        for line in env_file:
+            line = line.strip()
+            if not line or line.startswith("#") or "=" not in line:
+                continue
+            key, value = line.split("=", 1)
+            os.environ.setdefault(key.strip(), value.strip().strip('"').strip("'"))
+
+
+load_env_file()
+
 BOT_TOKEN = os.getenv("BOT_TOKEN")
 OPENROUTER_API_KEY = os.getenv("OPENROUTER_API_KEY")
 SITE_URL = os.getenv("SITE_URL", "http://localhost")
