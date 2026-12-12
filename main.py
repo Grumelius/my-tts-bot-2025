@@ -1,4 +1,5 @@
 import os
+import time
 import json
 import tempfile
 import requests
@@ -7,6 +8,7 @@ from gtts import gTTS
 
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+ENV_PATH = os.path.join(BASE_DIR, ".env")
 
 
 def load_env_file(file_name=".env"):
@@ -30,12 +32,23 @@ OPENROUTER_API_KEY = os.getenv("OPENROUTER_API_KEY")
 SITE_URL = os.getenv("SITE_URL", "http://localhost")
 SITE_NAME = os.getenv("SITE_NAME", "Telegram TTS AI Bot")
 
+print(f"Env file: {'found' if os.path.exists(ENV_PATH) else 'missing'}", flush=True)
+print(f"BOT_TOKEN: {'set' if BOT_TOKEN else 'missing'}", flush=True)
+print(f"OPENROUTER_API_KEY: {'set' if OPENROUTER_API_KEY else 'missing'}", flush=True)
+
 if not BOT_TOKEN:
     raise RuntimeError("BOT_TOKEN is not set")
 if not OPENROUTER_API_KEY:
     raise RuntimeError("OPENROUTER_API_KEY is not set")
 
 bot = telebot.TeleBot(BOT_TOKEN)
+
+try:
+    bot.remove_webhook()
+    me = bot.get_me()
+    print(f"Telegram bot: @{me.username} ({me.id})", flush=True)
+except Exception as error:
+    print("Telegram start check failed:", error, flush=True)
 
 MODEL = os.getenv("OPENROUTER_MODEL", "deepseek/deepseek-chat-v3-0324:free")
 print(f"Bot started. Model: {MODEL}", flush=True)
@@ -117,6 +130,7 @@ def ask_ai(text):
 
 @bot.message_handler(commands=["start", "help"])
 def handle_start(message):
+    print(f"Message from {message.from_user.username}: {message.text}", flush=True)
     bot.reply_to(
         message,
         "Привет! Напишите любой вопрос — я отвечу текстом и озвучу ответ голосом.",
@@ -125,6 +139,7 @@ def handle_start(message):
 
 @bot.message_handler(func=lambda message: True)
 def handle_message(message):
+    print(f"Message from {message.from_user.username}: {message.text}", flush=True)
     if not message.text:
         bot.reply_to(message, "Пришлите, пожалуйста, текстовое сообщение.")
         return
@@ -167,7 +182,8 @@ def handle_message(message):
         gTTS(ai_reply, lang="ru").save(audio_file_path)
         with open(audio_file_path, "rb") as audio_file:
             bot.send_voice(chat_id=message.chat.id, voice=audio_file)
-    except Exception:
+    except Exception as error:
+        print("TTS error:", error, flush=True)
         bot.reply_to(message, "Текст отправлен, но озвучить ответ не удалось.")
     finally:
         if os.path.exists(audio_file_path):
@@ -175,4 +191,9 @@ def handle_message(message):
 
 
 if __name__ == "__main__":
-    bot.infinity_polling()
+    while True:
+        try:
+            bot.infinity_polling(timeout=30, long_polling_timeout=30)
+        except Exception as error:
+            print("Polling error:", error, flush=True)
+            time.sleep(5)
