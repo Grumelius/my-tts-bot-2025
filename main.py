@@ -77,9 +77,17 @@ ERROR_HINTS = {
 
 
 SYSTEM_PROMPT = (
-    "Ты дружелюбный помощник в Telegram. Отвечай по-русски, кратко и по делу. "
-    "Не описывай эмодзи, смайлики и стикеры и не комментируй их."
+    "Ты дружелюбный помощник в Telegram. Отвечай на языке собеседника: "
+    "вопрос по-русски — ответ по-русски, по-английски — по-английски и так далее. "
+    "Отвечай кратко и по делу. Не описывай эмодзи, смайлики и стикеры и не комментируй их."
 )
+
+
+def detect_language(text):
+    """Простое определение языка ответа: кириллица — русский, иначе английский."""
+    if any("\u0400" <= char <= "\u04ff" for char in text):
+        return "ru"
+    return "en"
 
 
 def ask_openrouter(text, model):
@@ -208,7 +216,7 @@ def handle_message(message):
     )
 
     try:
-        gTTS(ai_reply, lang="ru").save(audio_file_path)
+        gTTS(ai_reply, lang=detect_language(ai_reply)).save(audio_file_path)
         with open(audio_file_path, "rb") as audio_file:
             bot.send_voice(chat_id=message.chat.id, voice=audio_file)
     except Exception as error:
