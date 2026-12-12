@@ -8,14 +8,14 @@ from gtts import gTTS
 
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
-ENV_PATH = os.path.join(BASE_DIR, ".env")
+ENV_FILE_NAMES = (".env", "env.txt", "secrets.txt")
 
 
-def load_env_file(file_name=".env"):
+def load_env_file(file_name):
     """Подхватывает ключи из файла рядом со скриптом, если переменные не заданы панелью."""
     path = os.path.join(BASE_DIR, file_name)
     if not os.path.exists(path):
-        return
+        return False
     with open(path, encoding="utf-8-sig") as env_file:
         for line in env_file:
             line = line.strip()
@@ -23,23 +23,29 @@ def load_env_file(file_name=".env"):
                 continue
             key, value = line.split("=", 1)
             os.environ.setdefault(key.strip(), value.strip().strip('"').strip("'"))
+    return True
 
 
-load_env_file()
+ENV_FILES_FOUND = [name for name in ENV_FILE_NAMES if load_env_file(name)]
 
 BOT_TOKEN = os.getenv("BOT_TOKEN")
 OPENROUTER_API_KEY = os.getenv("OPENROUTER_API_KEY")
 SITE_URL = os.getenv("SITE_URL", "http://localhost")
 SITE_NAME = os.getenv("SITE_NAME", "Telegram TTS AI Bot")
 
-print(f"Env file: {'found' if os.path.exists(ENV_PATH) else 'missing'}", flush=True)
+print(f"Env files found: {', '.join(ENV_FILES_FOUND) if ENV_FILES_FOUND else 'none'}", flush=True)
 print(f"BOT_TOKEN: {'set' if BOT_TOKEN else 'missing'}", flush=True)
 print(f"OPENROUTER_API_KEY: {'set' if OPENROUTER_API_KEY else 'missing'}", flush=True)
 
 if not BOT_TOKEN:
     raise RuntimeError("BOT_TOKEN is not set")
+
 if not OPENROUTER_API_KEY:
-    raise RuntimeError("OPENROUTER_API_KEY is not set")
+    print(
+        "ВНИМАНИЕ: нет OPENROUTER_API_KEY. Создайте рядом с main.py файл .env "
+        "с одной строкой: OPENROUTER_API_KEY=sk-or-v1-...",
+        flush=True,
+    )
 
 bot = telebot.TeleBot(BOT_TOKEN)
 
@@ -140,6 +146,16 @@ def handle_start(message):
 @bot.message_handler(func=lambda message: True)
 def handle_message(message):
     print(f"Message from {message.from_user.username}: {message.text}", flush=True)
+
+    if not OPENROUTER_API_KEY:
+        bot.reply_to(
+            message,
+            "Бот работает, но на сервере не задан ключ OpenRouter — "
+            "ответить пока не могу. Администратору: создайте файл .env "
+            "рядом с main.py со строкой OPENROUTER_API_KEY=sk-or-v1-...",
+        )
+        return
+
     if not message.text:
         bot.reply_to(message, "Пришлите, пожалуйста, текстовое сообщение.")
         return
